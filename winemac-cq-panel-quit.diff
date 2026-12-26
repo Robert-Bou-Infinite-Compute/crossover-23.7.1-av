@@ -1,0 +1,21 @@
+--- a/wine/dlls/winemac.drv/cocoa_app.m
++++ b/wine/dlls/winemac.drv/cocoa_app.m
+@@ -2468,6 +2468,18 @@
+ 
+     - (NSApplicationTerminateReply) applicationShouldTerminate:(NSApplication *)sender
+     {
++        /* Ashlar-Vellum Graphite SE 13.0.91 for Mac (2026-12): refuse to quit while a native macOS panel (Open, Save, Print, Page Setup)
++           runs modally. The panel runs on the main thread inside OnMainThread(), so the Windows thread that asked for it cannot
++           answer APP_QUIT_REQUESTED until the panel is done, and with NSTerminateLater AppKit waits for that answer inside the panel's
++           modal loop: neither could ever finish, and the application hung even after the panel was cancelled. Now the user hears
++           a beep, the panel stays usable, and quitting works again as soon as it is closed.
++           Shipped as a binary patch of winemac.so: a 6-byte hook at file offset 0x3a4f0 and 53 bytes of code (+ a 21-byte marker) at 0x24b0. */
++        if ([NSApp modalWindow])
++        {
++            NSBeep();
++            return NSTerminateCancel;
++        }
++
+         NSApplicationTerminateReply ret = NSTerminateNow;
+         NSAppleEventManager* m = [NSAppleEventManager sharedAppleEventManager];
+         NSAppleEventDescriptor* desc = [m currentAppleEvent];

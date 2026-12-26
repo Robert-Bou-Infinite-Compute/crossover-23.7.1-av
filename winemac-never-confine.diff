@@ -1,0 +1,20 @@
+--- a/wine/dlls/winemac.drv/cocoa_app.m
++++ b/wine/dlls/winemac.drv/cocoa_app.m
+@@ -2811,11 +2811,12 @@
+             clipping = FALSE;
+             for (screen in [NSScreen screens])
+             {
+-                if (!NSContainsRect(nsrect, [screen frame]))
+-                {
+-                    clipping = TRUE;
+-                    break;
+-                }
++                /* Ashlar-Vellum Graphite SE 13.0.90.2 (2026-12): never confine the pointer.
++                   After a display change Wine's desktop rect can miss a screen, and the next
++                   "unclip" then became a confinement to the front window (a palette).
++                   Graphite never calls ClipCursor, so every request now unclips.
++                   Shipped as a binary patch: winemac.so file offset 0x3b828, 74 57 -> 90 90. */
++                (void)NSContainsRect(nsrect, [screen frame]);
+             }
+         }
+ 

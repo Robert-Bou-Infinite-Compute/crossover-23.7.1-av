@@ -1,0 +1,15 @@
+--- a/wine/dlls/ntdll/unix/file.c
++++ b/wine/dlls/ntdll/unix/file.c
+@@ -4391,7 +4391,11 @@
+         {
+             FILE_STANDARD_INFORMATION *info = ptr;
+ 
+-            if (fd_get_file_info( fd, options, &st, &attr ) == -1) status = errno_to_status( errno );
++            /* Ashlar-Vellum Graphite SE 13.0.90.2 (2026-12): no DOS-attribute xattr here. fill_file_info() reads only st for
++             * FileStandardInformation, but fd_get_file_info() also reads user.DOSATTRIB (+ a mount-point stat), a round trip per
++             * call on a network share; every ftell() of the application ends here (a drawing on SMB: ~30 min instead of ~20 s). */
++            attr = 0;
++            if (fstat( fd, &st ) == -1) status = errno_to_status( errno );
+             else
+             {
+                 fill_file_info( &st, attr, info, class );

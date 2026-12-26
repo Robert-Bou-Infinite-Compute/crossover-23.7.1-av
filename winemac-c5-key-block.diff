@@ -1,0 +1,51 @@
+--- a/wine/dlls/winemac.drv/cocoa_window.m
++++ b/wine/dlls/winemac.drv/cocoa_window.m
+@@ -160,6 +160,35 @@
+     return new_modifiers;
+ }
+ 
++/* Ashlar-Vellum Graphite SE 13.0.90.3 for Mac (2026-12): with CommandIsCtrlShift, Command reaches Windows as Ctrl+Shift, so a real
++   Shift, Control or Option on top of it is lost or ignored, and Graphite ran the plain command instead of the one pressed (for
++   example Shift-Command-S saved in place, Shift-Command-Z undid). These key presses are dropped with one beep per press:
++   - Command plus Shift, Control or Option on one of Graphite's command keys (the Mac menu table: A B C F G I K L N O P Q R S U V
++     W X Y Z [ ] , . by key position);
++   - Control+Shift without Command on the same keys except , and . (it is the same Ctrl+Shift input) and except K and L
++     (the Japanese input method's Control-Shift-K / Control-Shift-L mode keys must reach it);
++   - Option-Delete without Command and Control (reaches Windows as Alt+Backspace = Undo).
++   Shipped as a binary patch of winemac.so: a 10-byte hook at file offset 0x4c41f and a 147-byte cave (+ a 20-byte marker) at 0x2400. */
++static BOOL graphite_blocked_key(NSEventType type, unsigned short keyCode, NSEventModifierFlags flags)
++{
++    static const unsigned long long command_keys = 0xA92FC001BBEBULL;  /* bit = kVK_ANSI_* code */
++    static const unsigned long long ctrl_shift_keys = 0x200FC001BBEBULL;
++    NSEventModifierFlags mods = flags & (NSEventModifierFlagShift | NSEventModifierFlagControl |
++                                         NSEventModifierFlagOption | NSEventModifierFlagCommand);
++
++    if (type != NSEventTypeKeyDown)
++        return NO;
++    if (keyCode == kVK_Delete)
++        return (mods & (NSEventModifierFlagOption | NSEventModifierFlagCommand | NSEventModifierFlagControl))
++               == NSEventModifierFlagOption;
++    if (keyCode > 63)
++        return NO;
++    if (mods & NSEventModifierFlagCommand)
++        return mods != NSEventModifierFlagCommand && ((command_keys >> keyCode) & 1);
++    return (mods & (NSEventModifierFlagShift | NSEventModifierFlagControl)) ==
++           (NSEventModifierFlagShift | NSEventModifierFlagControl) && ((ctrl_shift_keys >> keyCode) & 1);
++}
++
+ static inline BOOL stage_manager_enabled(void)
+ {
+     /* There is no documented way to determine if Stage Manager is enabled,
+@@ -2154,6 +2183,12 @@
+     - (void) postKeyEvent:(NSEvent *)theEvent
+     {
+         [self flagsChanged:theEvent];
++        if (graphite_blocked_key([theEvent type], [theEvent keyCode], [theEvent modifierFlags]))
++        {
++            allowKeyRepeats = NO;   /* -keyDown: drops the held key's repeats: one beep per press */
++            NSBeep();
++            return;                 /* never posted, so the controller posts no key-up for it either */
++        }
+         [self postKey:[theEvent keyCode]
+               pressed:[theEvent type] == NSEventTypeKeyDown
+             modifiers:adjusted_modifiers_for_settings([theEvent modifierFlags])

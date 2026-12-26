@@ -1,0 +1,68 @@
+--- a/wine/dlls/wineps.drv/ps.c
++++ b/wine/dlls/wineps.drv/ps.c
+@@ -344,14 +344,43 @@
+     PAGESIZE *page;
+     DUPLEX *duplex;
+ };
++
++/* A custom paper size: no named paper, length and width given. This is the case in which
++ * PSDRV_UpdateDevCaps() sizes the print processor's DC from dmPaperLength x dmPaperWidth.
++ * NB: at PSDRV_WriteHeader() time ctx->Devmode is the printer's cached DEVMODE (the last
++ * DocumentProperties merge); the job's own DEVMODE arrives later as EMRI_DEVMODE.
++ * %%BoundingBox and %%Orientation come from the same source. */
++static BOOL is_custom_page( const DEVMODEW *dm )
++{
++    return (dm->dmFields & (DM_PAPERSIZE | DM_PAPERLENGTH | DM_PAPERWIDTH)) == (DM_PAPERLENGTH | DM_PAPERWIDTH) &&
++           dm->dmPaperLength > 0 && dm->dmPaperWidth > 0;
++}
++
++/* DEVMODE paper sizes are in 0.1 mm. Returns hundredths of a PostScript point (1/72 in), rounded up,
++ * so that the page is never smaller than the DC's page. */
++static int hundredths_of_point( int tenths_of_mm )
++{
++    return (tenths_of_mm * 3600 + 126) / 127;
++}
+ 
+ static void write_cups_job_ticket( print_ctx *ctx, const struct ticket_info *info )
+ {
+     char buf[256];
+     int len;
++    const DEVMODEW *dm = &ctx->Devmode->dmPublic;
+ 
+-    if (info->page && info->page->InvocationString)
++    if (is_custom_page( dm ))
+     {
++        /* the stale dmPaperSize must not name the media. A CUPS custom size without a unit suffix is in
++         * points; this is the form macOS itself stores for a custom paper ("media=Custom.566.64x850.32"). */
++        int width = hundredths_of_point( dm->dmPaperWidth ), length = hundredths_of_point( dm->dmPaperLength );
++
++        len = snprintf( buf, sizeof(buf), "%%cupsJobTicket: media=Custom.%d.%02dx%d.%02d\n",
++                        width / 100, width % 100, length / 100, length % 100 );
++        write_spool( ctx, buf, len );
++    }
++    else if (info->page && info->page->InvocationString)
++    {
+         len = sizeof(media) + strlen( info->page->Name ) + 1;
+         if (len <= sizeof(buf))
+         {
+@@ -452,7 +481,19 @@
+     if (slot && slot->InvocationString)
+         PSDRV_WriteFeature( ctx, "*InputSlot", slot->Name, slot->InvocationString );
+ 
+-    if (page && page->InvocationString)
++    if (is_custom_page( &ctx->Devmode->dmPublic ))
++    {
++        /* find_pagesize() matched the stale dmPaperSize: write the size the DC was laid out for.
++         * Not "*CustomPageSize True": that label promises the PPD's own code and its five parameters. */
++        char invocation[96];
++        int width = hundredths_of_point( ctx->Devmode->dmPublic.dmPaperWidth );
++        int length = hundredths_of_point( ctx->Devmode->dmPublic.dmPaperLength );
++
++        sprintf( invocation, "<</PageSize[%d.%02d %d.%02d]/ImagingBBox null>>setpagedevice",
++                 width / 100, width % 100, length / 100, length % 100 );
++        PSDRV_WriteFeature( ctx, "*PageSize", "Custom", invocation );
++    }
++    else if (page && page->InvocationString)
+         PSDRV_WriteFeature( ctx, "*PageSize", page->Name, page->InvocationString );
+ 
+     if (duplex && duplex->InvocationString)
