@@ -1,0 +1,13 @@
+--- a/wine/dlls/user32/dde_server.c
++++ b/wine/dlls/user32/dde_server.c
+@@ -761,7 +761,9 @@
+     DWORD len;
+     const char *end;
+ 
+-    if (!data_looks_unicode( ptr, size ))
++    /* Ashlar-Vellum, Graphite SE 13.0.92: only the first character decides. A Unicode command such as "[Open(...)]" may hold
++     * file names with characters above 0xff; they used to turn the whole command into "[". */
++    if (size % sizeof(WCHAR) || (size && *(const WCHAR *)ptr > 255))
+     {
+         if ((end = memchr( ptr, 0, size ))) size = end + 1 - (const char *)ptr;
+         len = MultiByteToWideChar( CP_ACP, 0, ptr, size, NULL, 0 );
